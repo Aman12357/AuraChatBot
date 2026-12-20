@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, desktopCapturer, session } = require("electron");
 const path = require("node:path");
 
 let overlay;
@@ -24,6 +24,8 @@ function createOverlay() {
   });
 
   overlay.setAlwaysOnTop(true, "screen-saver");
+  // Best-effort Windows capture exclusion; capture applications may ignore it.
+  overlay.setContentProtection(true);
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlay.loadFile(path.join(__dirname, "renderer", "index.html"));
   overlay.once("ready-to-show", () => overlay.show());
@@ -64,7 +66,24 @@ ipcMain.handle("aura:api-request", async (_event, request) => {
   return { ok: response.ok, status: response.status, data };
 });
 
-app.whenReady().then(createOverlay);
+app.whenReady().then(() => {
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    if (!request.audioRequested || !request.videoRequested) {
+      callback(null);
+      return;
+    }
+    desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width: 0, height: 0 },
+    }).then((sources) => {
+      if (!sources.length) return callback(null);
+      // User starts this only through the visible Listen button. Video is required
+      // by Chromium's display-media API; the renderer stops that track immediately.
+      callback({ video: sources[0], audio: "loopback" });
+    }).catch(() => callback(null));
+  });
+  createOverlay();
+});
 app.on("window-all-closed", () => app.quit());
 
 
