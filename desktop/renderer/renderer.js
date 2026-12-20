@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 let authToken = localStorage.getItem("aura_meeting_token") || "";
 
-function apiBase() { return $("apiUrl").value.trim().replace(/\\/+$/, ""); }
+function apiBase() { return $("apiUrl").value.trim().replace(/\/+$/, ""); }
 function setStatus(message, connected = false) {
   $("statusText").textContent = message;
   document.querySelector(".dot").style.background = connected ? "#55c99a" : "#e1a94b";
