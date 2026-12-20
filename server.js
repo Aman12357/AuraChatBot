@@ -1270,24 +1270,36 @@ app.post(
    MEETING CHAT — SERVER-SENT EVENTS
    ========================================================= */
 
-app.post("/api/meeting/stream", requireAuth, async (req, res) => {
+app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) => {
+  if (req.path === "/api/meeting/local-stream") {
+    const remote = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+    if (remote !== "127.0.0.1" && remote !== "::1") {
+      return res.status(403).json({ error: "This companion endpoint is available only from this PC." });
+    }
+    req.localCompanion = true;
+    return next();
+  }
+  return requireAuth(req, res, next);
+}, async (req, res) => {
   const { message, session_id } = req.body || {};
   if (typeof message !== "string" || !message.trim()) {
     return res.status(400).json({ error: "Message is required." });
   }
 
   const userMessage = message.trim().slice(0, 12000);
-  const userId = req.user.userId;
-  let activeSessionId;
+  const localCompanion = Boolean(req.localCompanion);
+  const userId = localCompanion ? null : req.user.userId;
+  let activeSessionId = null;
 
   try {
-    const session = session_id
-      ? await getUserSession(session_id, userId)
-      : await ensureDefaultSession(userId);
-    if (!session) return res.status(404).json({ error: "Session not found." });
-
-    activeSessionId = session.session_id;
-    await saveMessage(activeSessionId, userId, "user", userMessage);
+    if (!localCompanion) {
+      const session = session_id
+        ? await getUserSession(session_id, userId)
+        : await ensureDefaultSession(userId);
+      if (!session) return res.status(404).json({ error: "Session not found." });
+      activeSessionId = session.session_id;
+      await saveMessage(activeSessionId, userId, "user", userMessage);
+    }
 
     res.status(200);
     res.set({
@@ -1312,7 +1324,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
     };
 
     if (AI_PROVIDER === "gemini" && genAI) {
-      const history = await getHistory(activeSessionId, userId, 12);
+      const history = localCompanion ? [] : await getHistory(activeSessionId, userId, 12);
       const previousHistory = history.length > 0 ? history.slice(0, -1) : [];
       const contents = buildGeminiContents(previousHistory);
       const request = {
@@ -1338,7 +1350,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
         emitToken(token);
       }
     } else if (AI_PROVIDER === "ollama") {
-      const history = await getHistory(activeSessionId, userId, 12);
+      const history = localCompanion ? [] : await getHistory(activeSessionId, userId, 12);
       const previousMessages = history.length > 0 ? history.slice(0, -1) : [];
       const messages = [
         {
@@ -1389,6 +1401,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
       }
     } else {
       // Compatibility fallback for other configured providers.
+      if (localCompanion) throw new Error("Local companion streaming requires Gemini or Ollama.");
       const complete = await generateAIResponse(userMessage, activeSessionId, userId);
       for (let offset = 0; offset < complete.length; offset += 48) {
         emitToken(complete.slice(offset, offset + 48));
@@ -1397,7 +1410,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
 
     if (!fullResponse.trim()) throw new Error("The AI returned an empty response.");
     const emotion = detectEmotion(fullResponse);
-    await saveMessage(activeSessionId, userId, "assistant", fullResponse, emotion);
+    if (!localCompanion) await saveMessage(activeSessionId, userId, "assistant", fullResponse, emotion);
     sendEvent("done", {
       full_response: fullResponse,
       emotion,
