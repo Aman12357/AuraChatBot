@@ -1,0 +1,13 @@
+{
+  "name": "aura-meeting-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A desktop meeting companion for AuraChatBot",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^34.3.0"
+  }
+}

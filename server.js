@@ -51,6 +51,8 @@ const GEMINI_API_KEY =
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.8-flash";
+// Use the low-latency Flash-Lite model for the meeting companion only.
+const MEETING_GEMINI_MODEL = process.env.MEETING_GEMINI_MODEL || "gemini-3.5-flash-lite";
 const AI_PROVIDER = (
   process.env.AI_PROVIDER || (NODE_ENV === "production" ? "gemini" : "ollama")
 ).toLowerCase();
@@ -348,7 +350,6 @@ function detectEmotion(text) {
 
   return "neutral";
 }
-
 /* =========================================================
    DATABASE SESSION HELPERS
    ========================================================= */
@@ -496,9 +497,7 @@ function buildGeminiContents(history) {
       !message.content ||
       !message.content.trim()
     ) {
-      continue;
-    }
-
+      continue;    }
     const role =
       message.role === "user"
         ? "user"
@@ -697,8 +696,7 @@ async function generateAIResponse(
           role:
             item.role === "user"
               ? "user"
-              : "assistant",
-          content:
+              : "assistant",          content:
             item.content || "",
         })),
 
@@ -998,9 +996,7 @@ app.post(
       }
 
       if (inMemoryStore.users.some((item) => item.email === normalizedEmail)) {
-        return res.status(409).json({ error: "User already exists with this email." });
-      }
-
+        return res.status(409).json({ error: "User already exists with this email." });      }
       const user = {
         id:
           inMemoryStore
@@ -1047,8 +1043,7 @@ app.post(
 
 app.post(
   "/api/auth/login",
-  authLimiter,
-  async (req, res) => {
+  authLimiter,  async (req, res) => {
     if (!JWT_SECRET) {
       return res.status(503).json({ error: "Authentication is not configured." });
     }
@@ -1268,6 +1263,210 @@ app.post(
   }
 );
 
+
+/* =========================================================
+   MEETING CHAT — SERVER-SENT EVENTS
+   ========================================================= */
+
+app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) => {
+  if (req.path === "/api/meeting/local-stream") {
+    const remote = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+    if (remote !== "127.0.0.1" && remote !== "::1") {
+      return res.status(403).json({ error: "This companion endpoint is available only from this PC." });
+    }
+    req.localCompanion = true;
+    return next();
+  }
+  return requireAuth(req, res, next);
+}, async (req, res) => {
+  const { message, session_id } = req.body || {};
+  if (typeof message !== "string" || !message.trim()) {
+    return res.status(400).json({ error: "Message is required." });
+  }
+
+  const userMessage = message.trim().slice(0, 12000);
+  const localCompanion = Boolean(req.localCompanion);
+  const userId = localCompanion ? null : req.user.userId;
+  let activeSessionId = null;
+
+  try {
+    if (!localCompanion) {
+      const session = session_id
+        ? await getUserSession(session_id, userId)
+        : await ensureDefaultSession(userId);
+      if (!session) return res.status(404).json({ error: "Session not found." });
+      activeSessionId = session.session_id;
+      await saveMessage(activeSessionId, userId, "user", userMessage);
+    }
+
+    res.status(200);
+    res.set({
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders?.();
+
+    const sendEvent = (event, data) => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
+      }
+    };
+
+    let fullResponse = "";
+    const requestStartedAt = Date.now();
+    let firstTokenLogged = false;
+    const emitToken = (token) => {
+      if (!token) return;
+      if (!firstTokenLogged) {
+        firstTokenLogged = true;
+        console.log("[MEETING LATENCY] First token in " + (Date.now() - requestStartedAt) + "ms.");
+      }
+      fullResponse += token;
+      sendEvent("token", { token });
+    };
+
+    if (AI_PROVIDER === "gemini" && genAI) {
+      // The local companion has no conversation history, so keep its prompt
+      // deliberately small and use Flash-Lite for lower time-to-first-token.
+      const history = localCompanion ? [] : await getHistory(activeSessionId, userId, 8);
+      const previousHistory = history.length > 0 ? history.slice(0, -1) : [];
+      const contents = buildGeminiContents(previousHistory);
+      const request = {
+        model: MEETING_GEMINI_MODEL,
+        contents: [
+          ...contents,
+          { role: "user", parts: [{ text: userMessage }] },
+        ],
+        config: {
+          systemInstruction:
+            "You are a real-time meeting answer assistant. Answer immediately in the user's language. " +
+            "Give a direct, accurate, ready-to-say answer in 1-2 short sentences. " +
+            "Do not add an introduction or explain your reasoning. If context is missing, say so briefly.",
+          maxOutputTokens: 96,
+          // Disable the SDK's multi-second automatic retry chain for this
+          // interactive endpoint. The handler below performs one bounded retry.
+          httpOptions: {
+            retryOptions: { attempts: 1 },
+          },
+          // Flash-Lite defaults to minimal thinking; do not add a higher
+          // thinking budget to this latency-sensitive request.
+        },
+      };
+
+      const modelStartedAt = Date.now();
+      console.log("[MEETING LATENCY] Gemini request started; model=" + MEETING_GEMINI_MODEL + ".");
+      let stream;
+      try {
+        stream = await genAI.models.generateContentStream(request);
+      } catch (error) {
+        // One quick retry only for a transient overload before any output.
+        const status = Number(error?.status || error?.code || error?.cause?.status);
+        if (![408, 429, 500, 502, 503, 504].includes(status)) throw error;
+        console.warn("[MEETING LATENCY] Gemini returned HTTP " + status + "; retrying once.");
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        stream = await genAI.models.generateContentStream(request);
+      }
+      console.log("[MEETING LATENCY] Stream opened in " + (Date.now() - modelStartedAt) + "ms.");
+
+      let firstChunkLogged = false;
+      for await (const chunk of stream) {
+        const token = typeof chunk?.text === "string" ? chunk.text : "";
+        if (token && !firstChunkLogged) {
+          firstChunkLogged = true;
+          console.log("[MEETING LATENCY] Gemini first chunk in " + (Date.now() - modelStartedAt) + "ms.");
+        }
+        emitToken(token);
+      }
+    } else if (AI_PROVIDER === "ollama") {
+      const history = localCompanion ? [] : await getHistory(activeSessionId, userId, 12);
+      const previousMessages = history.length > 0 ? history.slice(0, -1) : [];
+      const messages = [
+        {
+          role: "system",
+          content: SYSTEM_PROMPT +
+            "\n\nMeeting response mode: Answer directly in 2-5 concise sentences. " +
+            "Give a ready-to-say response when useful.",
+        },
+        ...previousMessages.map((item) => ({
+          role: item.role === "user" ? "user" : "assistant",
+          content: item.content || "",
+        })),
+        { role: "user", content: userMessage },
+      ];
+      const upstream = await fetch(OLLAMA_BASE_URL + "/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: OLLAMA_MODEL,
+          messages,
+          stream: true,
+          options: { num_predict: 180, temperature: 0.2 },
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!upstream.ok || !upstream.body) {
+        throw new Error("Local AI returned HTTP " + upstream.status);
+      }
+
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const item = JSON.parse(line);
+          emitToken(item?.message?.content || "");
+        }
+      }
+      if (buffer.trim()) {
+        const item = JSON.parse(buffer);
+        emitToken(item?.message?.content || "");
+      }
+    } else if (localCompanion && AI_PROVIDER === "gemini" && !genAI) {
+      throw new Error("Gemini is selected but GEMINI_API_KEY is missing or invalid in the local backend environment. Add it to the repository-root .env file and restart the backend.");
+    } else {
+      // Compatibility fallback for other configured providers.
+      if (localCompanion) throw new Error("Local companion streaming supports Gemini or Ollama. Check AI_PROVIDER in the local backend environment.");
+      const complete = await generateAIResponse(userMessage, activeSessionId, userId);
+      for (let offset = 0; offset < complete.length; offset += 48) {
+        emitToken(complete.slice(offset, offset + 48));
+      }
+    }
+
+    if (!fullResponse.trim()) throw new Error("The AI returned an empty response.");
+    const emotion = detectEmotion(fullResponse);
+    if (!localCompanion) await saveMessage(activeSessionId, userId, "assistant", fullResponse, emotion);
+    sendEvent("done", {
+      full_response: fullResponse,
+      emotion,
+      session_id: activeSessionId,
+      model: getActiveModel(),
+    });
+    res.end();
+  } catch (error) {
+    console.error("[MEETING STREAM] Error:", error.message);
+    if (res.headersSent) {
+      if (!res.destroyed && !res.writableEnded) {
+        res.write("event: error\ndata: " + JSON.stringify({
+          message: "Aura could not complete the response. " + error.message,
+        }) + "\n\n");
+        res.end();
+      }
+      return;
+    }
+    return res.status(error.statusCode || 500).json({
+      error: error.statusCode ? error.message : "Meeting response generation failed.",
+    });
+  }
+});
+
 /* =========================================================
    SETTINGS
    ========================================================= */
@@ -1302,7 +1501,6 @@ app.use(
     staticPath
   )
 );
-
 /* =========================================================
    WEBSOCKET
    ========================================================= */
@@ -1318,8 +1516,7 @@ wss.on("connection", (ws) => {
   const authTimeout = setTimeout(() => {
     if (!ws.user && ws.readyState === 1) {
       ws.close(1008, "Authentication timeout");
-    }
-  }, 10000);
+    }  }, 10000);
 
   ws.on("message", async (raw) => {
     try {
@@ -1397,8 +1594,7 @@ wss.on("connection", (ws) => {
           ws.send(JSON.stringify({ type: "chat.stream", data: { token: chunk } }));
         }
 
-        await saveMessage(sessionId, userId, "assistant", reply, emotion);
-        if (ws.readyState === 1) {
+        await saveMessage(sessionId, userId, "assistant", reply, emotion);        if (ws.readyState === 1) {
           ws.send(JSON.stringify({
             type: "chat.done",
             data: { full_response: reply, emotion, session_id: sessionId },

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://localhost:8765 http://127.0.0.1:8765; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>Aura</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><div class="mark">A</div><strong>Aura</strong><span id="statusText">LOCAL • READY</span></div>
+      <div class="window-actions">
+        <button id="minimize" aria-label="Minimize">−</button>
+        <button id="close" aria-label="Close">×</button>
+      </div>
+    </header>
+    <section class="composer">
+      <textarea id="question" rows="2" autofocus placeholder="Type a meeting question…"></textarea>
+      <button id="askBtn" aria-label="Send question">↑</button>
+    </section>
+    <section id="answer" class="answer" aria-live="polite"><span class="muted">Aura's answer will appear here.</span></section>
+  </main>
+  <script src="./renderer.js"></script>
+</body>
+</html>
