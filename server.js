@@ -348,7 +348,6 @@ function detectEmotion(text) {
 
   return "neutral";
 }
-
 /* =========================================================
    DATABASE SESSION HELPERS
    ========================================================= */
@@ -697,8 +696,7 @@ async function generateAIResponse(
           role:
             item.role === "user"
               ? "user"
-              : "assistant",
-          content:
+              : "assistant",          content:
             item.content || "",
         })),
 
@@ -1047,8 +1045,7 @@ app.post(
 
 app.post(
   "/api/auth/login",
-  authLimiter,
-  async (req, res) => {
+  authLimiter,  async (req, res) => {
     if (!JWT_SECRET) {
       return res.status(503).json({ error: "Authentication is not configured." });
     }
@@ -1268,6 +1265,163 @@ app.post(
   }
 );
 
+
+/* =========================================================
+   MEETING CHAT — SERVER-SENT EVENTS
+   ========================================================= */
+
+app.post("/api/meeting/stream", requireAuth, async (req, res) => {
+  const { message, session_id } = req.body || {};
+  if (typeof message !== "string" || !message.trim()) {
+    return res.status(400).json({ error: "Message is required." });
+  }
+
+  const userMessage = message.trim().slice(0, 12000);
+  const userId = req.user.userId;
+  let activeSessionId;
+
+  try {
+    const session = session_id
+      ? await getUserSession(session_id, userId)
+      : await ensureDefaultSession(userId);
+    if (!session) return res.status(404).json({ error: "Session not found." });
+
+    activeSessionId = session.session_id;
+    await saveMessage(activeSessionId, userId, "user", userMessage);
+
+    res.status(200);
+    res.set({
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders?.();
+
+    const sendEvent = (event, data) => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
+      }
+    };
+
+    let fullResponse = "";
+    const emitToken = (token) => {
+      if (!token) return;
+      fullResponse += token;
+      sendEvent("token", { token });
+    };
+
+    if (AI_PROVIDER === "gemini" && genAI) {
+      const history = await getHistory(activeSessionId, userId, 12);
+      const previousHistory = history.length > 0 ? history.slice(0, -1) : [];
+      const contents = buildGeminiContents(previousHistory);
+      const request = {
+        model: getActiveModel(),
+        contents: [
+          ...contents,
+          { role: "user", parts: [{ text: userMessage }] },
+        ],
+        config: {
+          systemInstruction:
+            SYSTEM_PROMPT +
+            "\\n\\nMeeting response mode: Answer the question directly and quickly. " +
+            "Prefer 2-5 concise sentences. Give a ready-to-say response when useful. " +
+            "Do not invent meeting facts; state uncertainty briefly.",
+          maxOutputTokens: 700,
+          temperature: 0.4,
+        },
+      };
+
+      const stream = await genAI.models.generateContentStream(request);
+      for await (const chunk of stream) {
+        const token = typeof chunk?.text === "string" ? chunk.text : "";
+        emitToken(token);
+      }
+    } else if (AI_PROVIDER === "ollama") {
+      const history = await getHistory(activeSessionId, userId, 12);
+      const previousMessages = history.length > 0 ? history.slice(0, -1) : [];
+      const messages = [
+        {
+          role: "system",
+          content: SYSTEM_PROMPT +
+            "\\n\\nMeeting response mode: Answer directly in 2-5 concise sentences. " +
+            "Give a ready-to-say response when useful.",
+        },
+        ...previousMessages.map((item) => ({
+          role: item.role === "user" ? "user" : "assistant",
+          content: item.content || "",
+        })),
+        { role: "user", content: userMessage },
+      ];
+      const upstream = await fetch(OLLAMA_BASE_URL + "/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: OLLAMA_MODEL,
+          messages,
+          stream: true,
+          options: { num_predict: 700, temperature: 0.4 },
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!upstream.ok || !upstream.body) {
+        throw new Error("Local AI returned HTTP " + upstream.status);
+      }
+
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const item = JSON.parse(line);
+          emitToken(item?.message?.content || "");
+        }
+      }
+      if (buffer.trim()) {
+        const item = JSON.parse(buffer);
+        emitToken(item?.message?.content || "");
+      }
+    } else {
+      // Compatibility fallback for other configured providers.
+      const complete = await generateAIResponse(userMessage, activeSessionId, userId);
+      for (let offset = 0; offset < complete.length; offset += 48) {
+        emitToken(complete.slice(offset, offset + 48));
+      }
+    }
+
+    if (!fullResponse.trim()) throw new Error("The AI returned an empty response.");
+    const emotion = detectEmotion(fullResponse);
+    await saveMessage(activeSessionId, userId, "assistant", fullResponse, emotion);
+    sendEvent("done", {
+      full_response: fullResponse,
+      emotion,
+      session_id: activeSessionId,
+      model: getActiveModel(),
+    });
+    res.end();
+  } catch (error) {
+    console.error("[MEETING STREAM] Error:", error.message);
+    if (res.headersSent) {
+      if (!res.destroyed && !res.writableEnded) {
+        res.write("event: error\\ndata: " + JSON.stringify({
+          message: "Aura could not complete the response. " + error.message,
+        }) + "\\n\\n");
+        res.end();
+      }
+      return;
+    }
+    return res.status(error.statusCode || 500).json({
+      error: error.statusCode ? error.message : "Meeting response generation failed.",
+    });
+  }
+});
+
 /* =========================================================
    SETTINGS
    ========================================================= */
@@ -1397,8 +1551,7 @@ wss.on("connection", (ws) => {
           ws.send(JSON.stringify({ type: "chat.stream", data: { token: chunk } }));
         }
 
-        await saveMessage(sessionId, userId, "assistant", reply, emotion);
-        if (ws.readyState === 1) {
+        await saveMessage(sessionId, userId, "assistant", reply, emotion);        if (ws.readyState === 1) {
           ws.send(JSON.stringify({
             type: "chat.done",
             data: { full_response: reply, emotion, session_id: sessionId },
