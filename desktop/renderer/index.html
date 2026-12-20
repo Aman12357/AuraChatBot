@@ -3,47 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://localhost:8765 http://127.0.0.1:8765 http://localhost:3000 http://127.0.0.1:3000 https:; style-src 'self' 'unsafe-inline'; script-src 'self';">
-  <title>Aura Meeting Assistant</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://localhost:8765 http://127.0.0.1:8765; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <title>Aura</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
-      <div class="brand">
-        <div class="mark">A</div>
-        <div><strong>Aura</strong><span>MEETING COMPANION</span></div>
-      </div>
+      <div class="brand"><div class="mark">A</div><strong>Aura</strong><span id="statusText">LOCAL • READY</span></div>
       <div class="window-actions">
-        <button id="minimize" class="icon-btn" aria-label="Minimize">−</button>
-        <button id="close" class="icon-btn close" aria-label="Close">×</button>
+        <button id="minimize" aria-label="Minimize">−</button>
+        <button id="close" aria-label="Close">×</button>
       </div>
     </header>
-
-    <section class="status-row">
-      <div class="status"><i class="dot"></i><span id="statusText">Not connected</span></div>
-      <label class="privacy-toggle"><input id="privacyMode" type="checkbox"><span class="switch"></span><span>Exclude overlay from supported captures</span></label>
+    <section class="composer">
+      <textarea id="question" rows="2" autofocus placeholder="Type a meeting question…"></textarea>
+      <button id="askBtn" aria-label="Send question">↑</button>
     </section>
-
-    <section class="connect card">
-      <div class="section-heading"><div><h1>Connect to Aura</h1><p>Use your existing AuraChatBot backend.</p></div><span class="step">01</span></div>
-      <div class="fields">
-        <label>Backend URL<input id="apiUrl" type="url" value="http://localhost:8765" placeholder="https://your-aura-api.example"></label>
-        <label>Email<input id="email" type="email" autocomplete="username" placeholder="you@example.com"></label>
-        <label>Password<input id="password" type="password" autocomplete="current-password" placeholder="Your Aura password"></label>
-      </div>
-      <div class="actions"><button id="connectBtn" class="primary">Connect</button><span id="connectMessage" class="hint">Password is used only for login.</span></div>
-    </section>
-
-    <section class="assistant card">
-      <div class="section-heading"><div><h2>Meeting assistant</h2><p>Get a quick, streaming answer to a meeting question.</p></div><span class="step">02</span></div>
-      <label class="question-label" for="question">Question or meeting context</label>
-      <textarea id="question" rows="3" placeholder="Type a question or paste a short transcript excerpt…"></textarea>
-      <div class="actions"><span class="hint">Fast streaming mode. Enter a question manually.</span><button id="askBtn" class="primary" disabled>Ask Aura ↗</button></div>
-      <div id="answer" class="answer" aria-live="polite"><div class="answer-empty">Aura's response will appear here.</div></div>
-    </section>
-
-    <footer><span>Listening is off</span><span>Audio capture is not enabled in this build</span></footer>
+    <section id="answer" class="answer" aria-live="polite"><span class="muted">Aura's answer will appear here.</span></section>
   </main>
   <script src="./renderer.js"></script>
 </body>
