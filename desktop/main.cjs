@@ -75,8 +75,8 @@ ipcMain.handle("aura:api-stream", async (event, request) => {
   }
   let base;
   try { base = new URL(baseUrl); } catch { throw new Error("Enter a valid backend URL."); }
-  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) {
-    throw new Error("Backend URL must use HTTP(S) and must not contain credentials.");
+  if (base.protocol !== "http:" || !["127.0.0.1", "localhost", "::1"].includes(base.hostname) || base.username || base.password) {
+    throw new Error("Aura desktop can connect only to the local backend on this PC.");
   }
 
   const response = await fetch(new URL(endpoint, base.origin), {
