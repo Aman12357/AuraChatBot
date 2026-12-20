@@ -66,3 +66,58 @@ ipcMain.handle("aura:api-request", async (_event, request) => {
 
 app.whenReady().then(createOverlay);
 app.on("window-all-closed", () => app.quit());
+
+
+ipcMain.handle("aura:api-stream", async (event, request) => {
+  const { baseUrl, endpoint, token, body } = request || {};
+  if (endpoint !== "/api/meeting/stream") {
+    throw new Error("This streaming endpoint is not permitted.");
+  }
+  let base;
+  try { base = new URL(baseUrl); } catch { throw new Error("Enter a valid backend URL."); }
+  if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) {
+    throw new Error("Backend URL must use HTTP(S) and must not contain credentials.");
+  }
+
+  const response = await fetch(new URL(endpoint, base.origin), {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "text/event-stream",
+      Authorization: "Bearer " + token
+    },
+    body: JSON.stringify(body || {})
+  });
+
+  if (!response.ok || !response.body) {
+    const raw = await response.text();
+    let message = raw;
+    try { message = JSON.parse(raw).error || JSON.parse(raw).message || raw; } catch {}
+    throw new Error(message || "Streaming request failed (HTTP " + response.status + ").");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const frames = buffer.split("\\n\\n");
+    buffer = frames.pop() || "";
+    for (const frame of frames) {
+      let type = "message";
+      const dataLines = [];
+      for (const line of frame.split("\\n")) {
+        if (line.startsWith("event:")) type = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) continue;
+      let data;
+      try { data = JSON.parse(dataLines.join("\\n")); } catch { data = { message: dataLines.join("\\n") }; }
+      event.sender.send("aura:stream-event", { type, data });
+      if (type === "error") throw new Error(data.message || "Streaming response failed.");
+    }
+  }
+  return { ok: true };
+});
