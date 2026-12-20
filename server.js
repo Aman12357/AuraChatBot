@@ -1399,9 +1399,11 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
         const item = JSON.parse(buffer);
         emitToken(item?.message?.content || "");
       }
+    } else if (localCompanion && AI_PROVIDER === "gemini" && !genAI) {
+      throw new Error("Gemini is selected but GEMINI_API_KEY is missing or invalid in the local backend environment. Add it to the repository-root .env file and restart the backend.");
     } else {
       // Compatibility fallback for other configured providers.
-      if (localCompanion) throw new Error("Local companion streaming requires Gemini or Ollama.");
+      if (localCompanion) throw new Error("Local companion streaming supports Gemini or Ollama. Check AI_PROVIDER in the local backend environment.");
       const complete = await generateAIResponse(userMessage, activeSessionId, userId);
       for (let offset = 0; offset < complete.length; offset += 48) {
         emitToken(complete.slice(offset, offset + 48));
