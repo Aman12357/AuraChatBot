@@ -1,17 +1,13 @@
 const $ = (id) => document.getElementById(id);
 let authToken = localStorage.getItem("aura_meeting_token") || "";
 
-function apiBase() {
-  return $("apiUrl").value.trim().replace(/\/+$/, "");
-}
+function apiBase() { return $("apiUrl").value.trim().replace(/\\/+$/, ""); }
 function setStatus(message, connected = false) {
   $("statusText").textContent = message;
   document.querySelector(".dot").style.background = connected ? "#55c99a" : "#e1a94b";
   $("askBtn").disabled = !connected;
 }
-function showMessage(target, message) {
-  $(target).textContent = message;
-}
+function showMessage(target, message) { $(target).textContent = message; }
 
 $("minimize").addEventListener("click", () => window.auraDesktop.minimize());
 $("close").addEventListener("click", () => window.auraDesktop.close());
@@ -32,13 +28,12 @@ $("connectBtn").addEventListener("click", async () => {
   $("connectBtn").disabled = true;
   showMessage("connectMessage", "Connecting…");
   try {
-    const response = await fetch(url + "/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password })
+    const result = await window.auraDesktop.apiRequest({
+      baseUrl: url, endpoint: "/api/auth/login", method: "POST",
+      body: { email, password }
     });
-    const data = await response.json();
-    if (!response.ok || !data.token) throw new Error(data.message || data.error || "Login failed.");
+    const data = result.data || {};
+    if (!result.ok || !data.token) throw new Error(data.message || data.error || "Login failed.");
     authToken = data.token;
     localStorage.setItem("aura_meeting_token", authToken);
     $("password").value = "";
@@ -60,16 +55,12 @@ $("askBtn").addEventListener("click", async () => {
   $("askBtn").disabled = true;
   $("answer").textContent = "Aura is thinking…";
   try {
-    const response = await fetch(apiBase() + "/api/chat", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + authToken
-      },
-      body: JSON.stringify({ message })
+    const result = await window.auraDesktop.apiRequest({
+      baseUrl: apiBase(), endpoint: "/api/chat", method: "POST",
+      token: authToken, body: { message }
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || data.error || "Request failed.");
+    const data = result.data || {};
+    if (!result.ok) throw new Error(data.message || data.error || "Request failed (HTTP " + result.status + ").");
     $("answer").textContent = data.response || "Aura returned an empty response.";
     $("question").value = "";
   } catch (error) {
