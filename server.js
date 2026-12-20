@@ -1324,7 +1324,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
         config: {
           systemInstruction:
             SYSTEM_PROMPT +
-            "\\n\\nMeeting response mode: Answer the question directly and quickly. " +
+            "\n\nMeeting response mode: Answer the question directly and quickly. " +
             "Prefer 2-5 concise sentences. Give a ready-to-say response when useful. " +
             "Do not invent meeting facts; state uncertainty briefly.",
           maxOutputTokens: 700,
@@ -1344,7 +1344,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
         {
           role: "system",
           content: SYSTEM_PROMPT +
-            "\\n\\nMeeting response mode: Answer directly in 2-5 concise sentences. " +
+            "\n\nMeeting response mode: Answer directly in 2-5 concise sentences. " +
             "Give a ready-to-say response when useful.",
         },
         ...previousMessages.map((item) => ({
@@ -1375,7 +1375,7 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\\n");
+        const lines = buffer.split("\n");
         buffer = lines.pop() || "";
         for (const line of lines) {
           if (!line.trim()) continue;
@@ -1409,9 +1409,9 @@ app.post("/api/meeting/stream", requireAuth, async (req, res) => {
     console.error("[MEETING STREAM] Error:", error.message);
     if (res.headersSent) {
       if (!res.destroyed && !res.writableEnded) {
-        res.write("event: error\\ndata: " + JSON.stringify({
+        res.write("event: error\ndata: " + JSON.stringify({
           message: "Aura could not complete the response. " + error.message,
-        }) + "\\n\\n");
+        }) + "\n\n");
         res.end();
       }
       return;
