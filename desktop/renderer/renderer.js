@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 let authToken = localStorage.getItem("aura_meeting_token") || "";
+let streamStarted = false;
 
 function apiBase() { return $("apiUrl").value.trim().replace(/\/+$/, ""); }
 function setStatus(message, connected = false) {
@@ -10,7 +11,10 @@ function setStatus(message, connected = false) {
 function showMessage(target, message) { $(target).textContent = message; }
 
 window.auraDesktop.onStream(({ type, data }) => {
-  if (type === "token") $("answer").textContent += data.token || "";
+  if (type === "token") {
+    if (!streamStarted) { $("answer").textContent = ""; streamStarted = true; }
+    $("answer").textContent += data.token || "";
+  }
   if (type === "done") {
     $("answer").textContent = data.full_response || $("answer").textContent;
     $("question").value = "";
@@ -63,6 +67,7 @@ $("askBtn").addEventListener("click", async () => {
   if (!message || !authToken) return;
   $("askBtn").disabled = true;
   $("answer").textContent = "Aura is thinking…";
+  streamStarted = false;
   try {
     await window.auraDesktop.streamRequest({
       baseUrl: apiBase(), endpoint: "/api/meeting/stream",
