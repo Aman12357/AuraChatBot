@@ -1317,8 +1317,14 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
     };
 
     let fullResponse = "";
+    const requestStartedAt = Date.now();
+    let firstTokenLogged = false;
     const emitToken = (token) => {
       if (!token) return;
+      if (!firstTokenLogged) {
+        firstTokenLogged = true;
+        console.log("[MEETING LATENCY] First token in " + (Date.now() - requestStartedAt) + "ms.");
+      }
       fullResponse += token;
       sendEvent("token", { token });
     };
@@ -1337,10 +1343,11 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
           systemInstruction:
             SYSTEM_PROMPT +
             "\n\nMeeting response mode: Answer the question directly and quickly. " +
-            "Prefer 2-5 concise sentences. Give a ready-to-say response when useful. " +
-            "Do not invent meeting facts; state uncertainty briefly.",
-          maxOutputTokens: 700,
-          temperature: 0.4,
+            "Use at most 1-3 short sentences. Start with the answer immediately; " +
+            "avoid introductions, lengthy reasoning, and unnecessary detail. " +
+            "Give a ready-to-say response. Never invent meeting facts.",
+          maxOutputTokens: 180,
+          temperature: 0.2,
         },
       };
 
@@ -1372,7 +1379,7 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
           model: OLLAMA_MODEL,
           messages,
           stream: true,
-          options: { num_predict: 700, temperature: 0.4 },
+          options: { num_predict: 180, temperature: 0.2 },
         }),
         signal: AbortSignal.timeout(120000),
       });
