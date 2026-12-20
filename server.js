@@ -1346,8 +1346,11 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
             "Use at most 1-3 short sentences. Start with the answer immediately; " +
             "avoid introductions, lengthy reasoning, and unnecessary detail. " +
             "Give a ready-to-say response. Never invent meeting facts.",
-          maxOutputTokens: 180,
-          temperature: 0.2,
+          maxOutputTokens: 120,
+          thinkingConfig: {
+            // Meeting answers are simple and latency-sensitive; use less reasoning.
+            thinkingLevel: "LOW",
+          },
         },
       };
 
