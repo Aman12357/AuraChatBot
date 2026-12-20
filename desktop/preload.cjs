@@ -5,5 +5,11 @@ contextBridge.exposeInMainWorld("auraDesktop", {
   close: () => ipcRenderer.invoke("aura:window:close"),
   setCaptureProtection: (enabled) =>
     ipcRenderer.invoke("aura:capture-protection", Boolean(enabled)),
-  apiRequest: (request) => ipcRenderer.invoke("aura:api-request", request)
+  apiRequest: (request) => ipcRenderer.invoke("aura:api-request", request),
+  streamRequest: (request) => ipcRenderer.invoke("aura:api-stream", request),
+  onStream: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("aura:stream-event", listener);
+    return () => ipcRenderer.removeListener("aura:stream-event", listener);
+  }
 });
