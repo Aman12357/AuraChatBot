@@ -103,18 +103,18 @@ ipcMain.handle("aura:api-stream", async (event, request) => {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    const frames = buffer.split("\\n\\n");
+    const frames = buffer.split("\n\n");
     buffer = frames.pop() || "";
     for (const frame of frames) {
       let type = "message";
       const dataLines = [];
-      for (const line of frame.split("\\n")) {
+      for (const line of frame.split("\n")) {
         if (line.startsWith("event:")) type = line.slice(6).trim();
         else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
       }
       if (!dataLines.length) continue;
       let data;
-      try { data = JSON.parse(dataLines.join("\\n")); } catch { data = { message: dataLines.join("\\n") }; }
+      try { data = JSON.parse(dataLines.join("\n")); } catch { data = { message: dataLines.join("\n") }; }
       event.sender.send("aura:stream-event", { type, data });
       if (type === "error") throw new Error(data.message || "Streaming response failed.");
     }
