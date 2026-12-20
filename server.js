@@ -24,6 +24,7 @@ const bcrypt = require("bcryptjs");
 const { Pool } = require("pg");
 const { GoogleGenAI } = require("@google/genai");
 const { createLocalDatabase } = require("./local_database");
+const { attachMeetingAudio } = require("./meeting-audio");
 
 require("dotenv").config();
 
@@ -202,6 +203,7 @@ const app = express();
 // before express-rate-limit so forwarded client IPs are handled correctly.
 app.set("trust proxy", 1);
 const server = http.createServer(app);
+attachMeetingAudio(server, { apiKey: GEMINI_API_KEY });
 
 /* Security */
 
