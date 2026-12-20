@@ -7,14 +7,20 @@ button,textarea { font:inherit; }
 .brand { display:flex; align-items:center; gap:9px; }
 .mark { width:25px; height:25px; display:grid; place-items:center; border-radius:8px; background:#d7e8ff; color:#14243b; font-weight:800; font-size:13px; }
 .brand strong { font-size:13px; }
-#statusText { margin-left:5px; color:#66cda5; font-size:9px; letter-spacing:.8px; }
+#statusText { margin-left:5px; color:#66cda5; font-size:9px; letter-spacing:.65px; }
 .window-actions { display:flex; gap:6px; -webkit-app-region:no-drag; }
 .window-actions button { width:24px; height:24px; border:1px solid rgba(148,163,184,.2); border-radius:7px; background:#172233; color:#dce6f2; cursor:pointer; font-size:16px; line-height:1; }
 #close:hover { background:#6b2630; }
-.composer { display:flex; align-items:flex-end; gap:8px; padding:11px 12px 8px; }
+.listenbar { display:flex; align-items:center; gap:10px; padding:10px 12px 2px; }
+.listen-button,.stop-button { border:0; border-radius:8px; padding:8px 11px; font-size:11px; font-weight:700; cursor:pointer; }
+.listen-button { background:#b9f3d8; color:#102a20; }
+.stop-button { background:#572b35; color:#ffe2e6; }
+.privacy-note { color:#8292a8; font-size:9px; }
+.composer { display:flex; align-items:flex-end; gap:8px; padding:9px 12px 8px; }
 textarea { flex:1; min-width:0; min-height:44px; max-height:110px; resize:vertical; padding:10px 11px; outline:none; border:1px solid #344258; border-radius:9px; background:#101a29; color:#edf2f8; font-size:12px; line-height:1.45; }
 textarea:focus { border-color:#7da9d8; }
 #askBtn { width:37px; height:37px; flex:none; border:0; border-radius:9px; background:#dcecff; color:#13253b; font-size:20px; font-weight:700; cursor:pointer; }
 #askBtn:disabled { opacity:.45; cursor:wait; }
 .answer { min-height:82px; max-height:165px; overflow:auto; margin:0 12px 12px; padding:11px; border:1px solid rgba(148,163,184,.13); border-radius:9px; background:#101a29; color:#d7e1ef; font-size:12px; line-height:1.55; white-space:pre-wrap; }
 .muted { color:#718198; }
+[hidden] { display:none !important; }
