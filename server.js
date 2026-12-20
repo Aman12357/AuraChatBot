@@ -51,6 +51,8 @@ const GEMINI_API_KEY =
 
 const GEMINI_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.8-flash";
+// Use the low-latency Flash-Lite model for the meeting companion only.
+const MEETING_GEMINI_MODEL = process.env.MEETING_GEMINI_MODEL || "gemini-3.5-flash-lite";
 const AI_PROVIDER = (
   process.env.AI_PROVIDER || (NODE_ENV === "production" ? "gemini" : "ollama")
 ).toLowerCase();
@@ -497,7 +499,6 @@ function buildGeminiContents(history) {
     ) {
       continue;
     }
-
     const role =
       message.role === "user"
         ? "user"
@@ -998,7 +999,6 @@ app.post(
       if (inMemoryStore.users.some((item) => item.email === normalizedEmail)) {
         return res.status(409).json({ error: "User already exists with this email." });
       }
-
       const user = {
         id:
           inMemoryStore
@@ -1330,33 +1330,50 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
     };
 
     if (AI_PROVIDER === "gemini" && genAI) {
-      const history = localCompanion ? [] : await getHistory(activeSessionId, userId, 12);
+      // The local companion has no conversation history, so keep its prompt
+      // deliberately small and use Flash-Lite for lower time-to-first-token.
+      const history = localCompanion ? [] : await getHistory(activeSessionId, userId, 8);
       const previousHistory = history.length > 0 ? history.slice(0, -1) : [];
       const contents = buildGeminiContents(previousHistory);
       const request = {
-        model: getActiveModel(),
+        model: MEETING_GEMINI_MODEL,
         contents: [
           ...contents,
           { role: "user", parts: [{ text: userMessage }] },
         ],
         config: {
           systemInstruction:
-            SYSTEM_PROMPT +
-            "\n\nMeeting response mode: Answer the question directly and quickly. " +
-            "Use at most 1-3 short sentences. Start with the answer immediately; " +
-            "avoid introductions, lengthy reasoning, and unnecessary detail. " +
-            "Give a ready-to-say response. Never invent meeting facts.",
-          maxOutputTokens: 120,
-          thinkingConfig: {
-            // Meeting answers are simple and latency-sensitive; use less reasoning.
-            thinkingLevel: "LOW",
-          },
+            "You are a real-time meeting answer assistant. Answer immediately in the user's language. " +
+            "Give a direct, accurate, ready-to-say answer in 1-2 short sentences. " +
+            "Do not add an introduction or explain your reasoning. If context is missing, say so briefly.",
+          maxOutputTokens: 96,
+          // Flash-Lite defaults to minimal thinking; do not add a higher
+          // thinking budget to this latency-sensitive request.
         },
       };
 
-      const stream = await genAI.models.generateContentStream(request);
+      const modelStartedAt = Date.now();
+      console.log("[MEETING LATENCY] Gemini request started; model=" + MEETING_GEMINI_MODEL + ".");
+      let stream;
+      try {
+        stream = await genAI.models.generateContentStream(request);
+      } catch (error) {
+        // One quick retry only for a transient overload before any output.
+        const status = Number(error?.status || error?.code || error?.cause?.status);
+        if (![408, 429, 500, 502, 503, 504].includes(status)) throw error;
+        console.warn("[MEETING LATENCY] Gemini returned HTTP " + status + "; retrying once.");
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        stream = await genAI.models.generateContentStream(request);
+      }
+      console.log("[MEETING LATENCY] Stream opened in " + (Date.now() - modelStartedAt) + "ms.");
+
+      let firstChunkLogged = false;
       for await (const chunk of stream) {
         const token = typeof chunk?.text === "string" ? chunk.text : "";
+        if (token && !firstChunkLogged) {
+          firstChunkLogged = true;
+          console.log("[MEETING LATENCY] Gemini first chunk in " + (Date.now() - modelStartedAt) + "ms.");
+        }
         emitToken(token);
       }
     } else if (AI_PROVIDER === "ollama") {
@@ -1497,8 +1514,7 @@ wss.on("connection", (ws) => {
   const authTimeout = setTimeout(() => {
     if (!ws.user && ws.readyState === 1) {
       ws.close(1008, "Authentication timeout");
-    }
-  }, 10000);
+    }  }, 10000);
 
   ws.on("message", async (raw) => {
     try {
