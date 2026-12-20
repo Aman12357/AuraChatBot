@@ -7,13 +7,13 @@ let captureProtectionEnabled = false;
 function createOverlay() {
   const display = screen.getPrimaryDisplay();
   const width = 620;
-  const height = 460;
+  const height = 260;
   const x = Math.round(display.workArea.x + (display.workArea.width - width) / 2);
   const y = display.workArea.y + 24;
 
   overlay = new BrowserWindow({
     width, height, x, y,
-    minWidth: 420, minHeight: 380, maxWidth: 900, maxHeight: 760,
+    minWidth: 340, minHeight: 210, maxWidth: 620, maxHeight: 520,
     frame: false, transparent: true, resizable: true, movable: true,
     alwaysOnTop: true, skipTaskbar: true, show: false,
     backgroundColor: "#00000000",
@@ -70,7 +70,7 @@ app.on("window-all-closed", () => app.quit());
 
 ipcMain.handle("aura:api-stream", async (event, request) => {
   const { baseUrl, endpoint, token, body } = request || {};
-  if (endpoint !== "/api/meeting/stream") {
+  if (endpoint !== "/api/meeting/local-stream") {
     throw new Error("This streaming endpoint is not permitted.");
   }
   let base;
@@ -84,7 +84,6 @@ ipcMain.handle("aura:api-stream", async (event, request) => {
     headers: {
       "Content-Type": "application/json",
       "Accept": "text/event-stream",
-      Authorization: "Bearer " + token
     },
     body: JSON.stringify(body || {})
   });
