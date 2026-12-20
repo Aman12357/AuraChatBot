@@ -9,6 +9,15 @@ function setStatus(message, connected = false) {
 }
 function showMessage(target, message) { $(target).textContent = message; }
 
+window.auraDesktop.onStream(({ type, data }) => {
+  if (type === "token") $("answer").textContent += data.token || "";
+  if (type === "done") {
+    $("answer").textContent = data.full_response || $("answer").textContent;
+    $("question").value = "";
+  }
+  if (type === "error") $("answer").textContent += "\\n\\n" + (data.message || "Streaming failed.");
+});
+
 $("minimize").addEventListener("click", () => window.auraDesktop.minimize());
 $("close").addEventListener("click", () => window.auraDesktop.close());
 
@@ -55,14 +64,10 @@ $("askBtn").addEventListener("click", async () => {
   $("askBtn").disabled = true;
   $("answer").textContent = "Aura is thinking…";
   try {
-    const result = await window.auraDesktop.apiRequest({
-      baseUrl: apiBase(), endpoint: "/api/chat", method: "POST",
+    await window.auraDesktop.streamRequest({
+      baseUrl: apiBase(), endpoint: "/api/meeting/stream",
       token: authToken, body: { message }
     });
-    const data = result.data || {};
-    if (!result.ok) throw new Error(data.message || data.error || "Request failed (HTTP " + result.status + ").");
-    $("answer").textContent = data.response || "Aura returned an empty response.";
-    $("question").value = "";
   } catch (error) {
     $("answer").textContent = "Could not get a response: " + (error.message || "Unknown error");
     if (/unauthoriz|token|expired/i.test(error.message || "")) {
