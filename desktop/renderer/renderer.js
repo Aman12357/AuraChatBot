@@ -91,6 +91,13 @@ async function startListening() {
       audioSocket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Could not connect to the local Gemini transcription service.")); }, { once: true });
     });
 
+    audioSocket.addEventListener("close", () => {
+      if (listening) {
+        $("answer").textContent = "Gemini transcription disconnected. Press Start listening to reconnect.";
+        stopListening();
+      }
+    });
+
     audioSocket.addEventListener("message", (event) => {
       let packet;
       try { packet = JSON.parse(event.data); } catch { return; }
