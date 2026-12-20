@@ -497,8 +497,7 @@ function buildGeminiContents(history) {
       !message.content ||
       !message.content.trim()
     ) {
-      continue;
-    }
+      continue;    }
     const role =
       message.role === "user"
         ? "user"
@@ -997,8 +996,7 @@ app.post(
       }
 
       if (inMemoryStore.users.some((item) => item.email === normalizedEmail)) {
-        return res.status(409).json({ error: "User already exists with this email." });
-      }
+        return res.status(409).json({ error: "User already exists with this email." });      }
       const user = {
         id:
           inMemoryStore
@@ -1347,6 +1345,11 @@ app.post(["/api/meeting/stream", "/api/meeting/local-stream"], (req, res, next) 
             "Give a direct, accurate, ready-to-say answer in 1-2 short sentences. " +
             "Do not add an introduction or explain your reasoning. If context is missing, say so briefly.",
           maxOutputTokens: 96,
+          // Disable the SDK's multi-second automatic retry chain for this
+          // interactive endpoint. The handler below performs one bounded retry.
+          httpOptions: {
+            retryOptions: { attempts: 1 },
+          },
           // Flash-Lite defaults to minimal thinking; do not add a higher
           // thinking budget to this latency-sensitive request.
         },
@@ -1498,7 +1501,6 @@ app.use(
     staticPath
   )
 );
-
 /* =========================================================
    WEBSOCKET
    ========================================================= */
