@@ -15,7 +15,7 @@ window.auraDesktop.onStream(({ type, data }) => {
     $("answer").textContent = data.full_response || $("answer").textContent;
     $("question").value = "";
   }
-  if (type === "error") $("answer").textContent += "\\n\\n" + (data.message || "Streaming failed.");
+  if (type === "error") $("answer").textContent += "\n\n" + (data.message || "Streaming failed.");
 });
 
 $("minimize").addEventListener("click", () => window.auraDesktop.minimize());
