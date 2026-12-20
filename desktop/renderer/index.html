@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://localhost:3000 http://127.0.0.1:3000 https:; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src http://localhost:8765 http://127.0.0.1:8765 http://localhost:3000 http://127.0.0.1:3000 https:; style-src 'self' 'unsafe-inline'; script-src 'self';">
   <title>Aura Meeting Assistant</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -28,7 +28,7 @@
     <section class="connect card">
       <div class="section-heading"><div><h1>Connect to Aura</h1><p>Use your existing AuraChatBot backend.</p></div><span class="step">01</span></div>
       <div class="fields">
-        <label>Backend URL<input id="apiUrl" type="url" value="http://localhost:3000" placeholder="https://your-aura-api.example"></label>
+        <label>Backend URL<input id="apiUrl" type="url" value="http://localhost:8765" placeholder="https://your-aura-api.example"></label>
         <label>Email<input id="email" type="email" autocomplete="username" placeholder="you@example.com"></label>
         <label>Password<input id="password" type="password" autocomplete="current-password" placeholder="Your Aura password"></label>
       </div>
@@ -36,10 +36,10 @@
     </section>
 
     <section class="assistant card">
-      <div class="section-heading"><div><h2>Meeting assistant</h2><p>Ask about a question or paste a transcript excerpt.</p></div><span class="step">02</span></div>
+      <div class="section-heading"><div><h2>Meeting assistant</h2><p>Get a quick, streaming answer to a meeting question.</p></div><span class="step">02</span></div>
       <label class="question-label" for="question">Question or meeting context</label>
       <textarea id="question" rows="3" placeholder="Type a question or paste a short transcript excerpt…"></textarea>
-      <div class="actions"><span class="hint">Manual input is active in this first build.</span><button id="askBtn" class="primary" disabled>Ask Aura ↗</button></div>
+      <div class="actions"><span class="hint">Fast streaming mode. Enter a question manually.</span><button id="askBtn" class="primary" disabled>Ask Aura ↗</button></div>
       <div id="answer" class="answer" aria-live="polite"><div class="answer-empty">Aura's response will appear here.</div></div>
     </section>
 
